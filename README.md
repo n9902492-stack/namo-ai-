@@ -17,7 +17,7 @@ In a second terminal:
 npm run web
 ```
 
-The API uses port 4100 by default. To use an Android emulator with the local API, run `NEMO_ALLOW_HTTP=1 npm run android`. The Android emulator URL is `http://10.0.2.2:4100`. On a physical Android device, set `EXPO_PUBLIC_API_URL` to an HTTPS API the device can reach and run a native development build. Expo Go lacks the native speech recognition module. Mobile reminders use native notification permissions, and voice input requires a speech service and microphone permission.
+The API uses port 4100 by default. To use an Android emulator with the local API, run `NEMO_ALLOW_HTTP=1 npm run android`. The Android emulator URL is `http://10.0.2.2:4100`. In a local Android build with HTTP enabled, a physical phone on the same network can choose **Connect to a Nemo server** and enter the development computer’s LAN address, such as `http://192.168.1.10:4100`. On a physical Android device, set `EXPO_PUBLIC_API_URL` to an HTTPS API the device can reach and run a native development build. Expo Go lacks the native speech recognition module. Mobile reminders use native notification permissions, and voice input requires a speech service and microphone permission.
 
 For a hosted API, set `PORT` if required, mount persistent storage, and set `NEMO_DB` to the SQLite path on that volume. Set `NEMO_WEB_ORIGIN` to the HTTPS web app origin if using a hosted web frontend. Use HTTPS for the public API. Bind the mobile bundle to that API with `EXPO_PUBLIC_API_URL`.
 

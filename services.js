@@ -4,7 +4,29 @@ import * as Notifications from 'expo-notifications';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import { useRef, useState } from 'react';
 
-const base = process.env.EXPO_PUBLIC_API_URL || (Platform.OS === 'android' ? 'http://10.0.2.2:4100' : 'http://localhost:4100');
+const defaultBase = process.env.EXPO_PUBLIC_API_URL || (Platform.OS === 'android' ? 'http://10.0.2.2:4100' : 'http://localhost:4100');
+let base = defaultBase;
+export const endpoint = {
+  current: () => base,
+  async load() {
+    const saved = Platform.OS==='web' ? localStorage.getItem('nemo-endpoint') : await SecureStore.getItemAsync('nemo-endpoint');
+    base = saved || defaultBase;
+  },
+  async save(value) {
+    let url;
+    try { url = new URL(value.trim()); } catch { throw new Error('Enter a full server URL.'); }
+    const local = /^(localhost|127\.0\.0\.1|10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2})$/.test(url.hostname);
+    if (!(url.protocol==='https:' || (url.protocol==='http:' && local)) || url.username || url.password || url.pathname!=='/' || url.search || url.hash) {
+      throw new Error('Enter an HTTPS server URL or a local development address.');
+    }
+    const origin=url.origin;
+    const health=await fetch(origin+'/health').then(r=>r.ok?r.json():null).catch(()=>null);
+    if (!health?.ok) throw new Error('No Nemo API responded at that address.');
+    if (Platform.OS==='web') localStorage.setItem('nemo-endpoint',origin);
+    else await SecureStore.setItemAsync('nemo-endpoint',origin);
+    base=origin;
+  },
+};
 export const session = {
   get: () => Platform.OS==='web' ? Promise.resolve(localStorage.getItem('nemo-session')) : SecureStore.getItemAsync('nemo-session'),
   set: token => Platform.OS==='web' ? Promise.resolve(token ? localStorage.setItem('nemo-session',token) : localStorage.removeItem('nemo-session')) : token ? SecureStore.setItemAsync('nemo-session',token) : SecureStore.deleteItemAsync('nemo-session'),

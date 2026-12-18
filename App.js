@@ -3,7 +3,7 @@ import {ActivityIndicator, Alert, KeyboardAvoidingView, Image, Platform, Pressab
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import {c,s,Icon,T,Small,Title,Card,Row,Button,Field,Chips,Progress,Gradient,Mascot} from './ui';
-import {api,session,useVoice,watchReminders,reminders,spendingAlert} from './services';
+import {api,session,endpoint,useVoice,watchReminders,reminders,spendingAlert} from './services';
 import {categories,frequencies,monthKey,today,money,snapshot} from './finance.mjs';
 
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,10);
@@ -36,14 +36,26 @@ function Welcome({open}) {
     <Brand light/>
     <View style={styles.mascotHero}><Mascot size={184} mood={joy?'happy':'wave'} onPress={()=>setJoy(v=>!v)}/></View>
     <View style={{gap:10}}>
-      <Title style={[styles.heroTitle,white]}>Your money,\na little clearer.</Title>
+      <Title style={[styles.heroTitle,white]}>{"Your money,\na little clearer."}</Title>
       <Small style={[pale,{fontSize:16,lineHeight:24}]}>Meet Nemo, your companion for spending, saving and everything in between.</Small>
     </View>
     <View style={{gap:9}}>
       <Button soft icon="arrow-forward" title="Get started" onPress={()=>open('signup')}/>
       <Pressable accessibilityRole="button" onPress={()=>open('login')} style={styles.link}><T style={pale}>I already have an account</T></Pressable>
+      {Platform.OS!=='web'&&<Pressable accessibilityRole="button" onPress={()=>open('connection')} style={styles.link}><Small style={pale}>Connect to a Nemo server</Small></Pressable>}
     </View>
   </Gradient>;
+}
+function Connection({back,connect,busy}) {
+  const [address,setAddress]=useState(endpoint.current);
+  return <>
+    <Heading title="Connect to Nemo" sub="Server address"/>
+    <Card>
+      <Field label="Nemo API URL" value={address} onChangeText={setAddress} autoCapitalize="none" keyboardType="url"/>
+      <Button title="Test and save" disabled={busy} onPress={()=>connect(address)}/>
+      <Button title="Back" soft onPress={back}/>
+    </Card>
+  </>;
 }
 function Auth({mode,open,complete,busy}) {
   const [form,set]=useState({name:'',email:'',password:''});
@@ -65,8 +77,7 @@ function Auth({mode,open,complete,busy}) {
 }
 const goals=['Build savings','Reduce spending','Manage bills','Reduce debt','Save for a purchase','Financial wellness'];
 const challenges=['Hard to save','Overspending','Allocating my paycheck','Managing expenses','No clear plan'];
-function Setup({data,save,statement,error,busy,existing,finish}) {
-  const [step,newStep]=useState(0);
+function Setup({data,save,statement,error,busy,existing,finish,step,newStep}) {
   const [voice,setVoice]=useState(false);
   const [target,setTarget]=useState('name');
   const [profile,setProfile]=useState(data.profile);
@@ -201,7 +212,7 @@ function Activity({data,show,statement}) {
   const months=[...new Set([monthKey(),...data.entries.map(item=>item.date.slice(0,7))])].sort().reverse();
   const rows=snapshot(data,month).entries.filter(item=>(type==='All'||item.type===type.toLowerCase())&&(category==='All categories'||item.category===category)).sort((a,b)=>b.date.localeCompare(a.date));
   return <>
-    <Heading title="Activity" sub="Your recorded transactions" action={<Button title="Add" icon="add" small onPress={()=>show({kind:'entry'})}/>}/>
+    <Heading title="Activity" sub="Your recorded transactions" action={<Button title="Add entry" icon="add" small onPress={()=>show({kind:'entry'})}/>}/>
     <Button title="Import PDF statement" soft icon="cloud-upload-outline" onPress={statement}/>
     <Card>
       <Chips items={months} value={month} onChange={setMonth}/>
@@ -210,7 +221,7 @@ function Activity({data,show,statement}) {
     </Card>
     <Transactions rows={rows} edit={entry=>show({kind:'entry',entry})}/>
     <Card>
-      <Row><View style={line}><T style={section}>Recurring income</T><Small>Used for monthly estimates</Small></View><Button title="Add" soft small onPress={()=>show({kind:'entry',recurring:true})}/></Row>
+      <Row><View style={line}><T style={section}>Recurring income</T><Small>Used for monthly estimates</Small></View><Button title="Add source" soft small onPress={()=>show({kind:'entry',recurring:true})}/></Row>
       {data.plans.filter(p=>p.type==='income').map(p=><Row key={p.id}><View style={line}><T>{p.category}</T><Small>{money(p.amount)} · {p.frequency}</Small></View><Button title="Edit" soft small onPress={()=>show({kind:'entry',entry:p,recurring:true})}/></Row>)}
       {!data.plans.some(p=>p.type==='income')&&<Small>No recurring income sources yet.</Small>}
     </Card>
@@ -294,8 +305,8 @@ function Statement({file,preview,rows,onRows,onClose,onImport,working,process}) 
     <Heading title="Bank statement" sub="Review before importing"/>
     <Card>
       <Row><Icon name="document-text-outline"/><View style={line}><T>{file.name}</T><Small>{Math.max(1,Math.round((file.size||0)/1024))} KB · PDF</Small></View></Row>
-      {Platform.OS==='web'?React.createElement('iframe',{src:file.uri,title:'Selected PDF preview',style:{height:225,width:'100%',border:0,borderRadius:12}}):
-        preview?<Image source={{uri:preview}} accessibilityLabel="First page of your bank statement" style={{width:'100%',height:245,resizeMode:'contain',backgroundColor:c.paper}}/>:<Small>Nemo shows the first page after reading your PDF.</Small>}
+      {preview?<Image source={{uri:preview}} accessibilityLabel="First page of your bank statement" style={{width:'100%',height:245,resizeMode:'contain',backgroundColor:c.paper}}/>:
+        Platform.OS==='web'?React.createElement('iframe',{src:file.uri,title:'Selected PDF preview',style:{height:225,width:'100%',border:0,borderRadius:12}}):<Small>Nemo shows the first page after reading your PDF.</Small>}
       <Button title={working?'Reading statement…':rows.length?'Read PDF again':'Extract transactions'} icon="scan-outline" disabled={working} onPress={process}/>
     </Card>
     {!!rows.length&&<>
@@ -336,7 +347,7 @@ function Chat({data,initialHistory,thread,setThread,send,save,error,busy}) {
       <Row><T style={section}>Conversations</T><Button title="New chat" soft small onPress={()=>{setThread(uid());setHistory(false);}}/></Row>
       {!data.chats.length&&<Small>Your conversations will appear here.</Small>}
       {data.chats.map(item=><Row key={item.id}>
-        <Pressable accessibilityRole="button" onPress={()=>{setThread(item.id);setHistory(false);}} style={line}><T numberOfLines={1}>{item.messages[0]?.text||'Conversation'}</T></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={'Resume chat: '+(item.messages[0]?.text||'Conversation')} onPress={()=>{setThread(item.id);setHistory(false);}} style={line}><T numberOfLines={1}>{item.messages[0]?.text||'Conversation'}</T></Pressable>
         <Pressable accessibilityLabel="Delete conversation" onPress={()=>Confirm('Delete this conversation?','You will no longer see it in your history.',async()=>{
           if(await save(current=>({...current,chats:current.chats.filter(r=>r.id!==item.id)}))&&thread===item.id) setThread(uid());
         })} style={styles.tileIcon}><Icon name="trash-outline" size={18}/></Pressable>
@@ -388,6 +399,7 @@ function Settings({data,email,show,save,error,busy,logout,remove}) {
 
 function Shell() {
   const [stage,setStage]=useState('loading');
+  const [setupStep,setSetupStep]=useState(0);
   const [data,setData]=useState(null);
   const [token,setToken]=useState('');
   const [email,setEmail]=useState('');
@@ -409,6 +421,7 @@ function Shell() {
     let mounted=true;
     (async()=>{
       try {
+        await endpoint.load();
         const token=await session.get();
         if (!token) return;
         const workspace=await api('/workspace',{token});
@@ -457,7 +470,7 @@ function Shell() {
       await api(remove?'/account':'/logout',{method:remove?'DELETE':'POST',token});
       await session.set(null);
       await reminders({}).catch(()=>{});
-      update(null);setToken('');setEmail('');setThread(uid());show(null);setStage('welcome');
+      update(null);setToken('');setEmail('');setThread(uid());show(null);setStage('welcome');setSetupStep(0);
     });
   }
   async function choose() {
@@ -507,9 +520,10 @@ function Shell() {
   }
   function content() {
     if(stage==='loading') return <View style={styles.loading}><NemoLoading/></View>;
+    if(stage==='connection'&&!data) return <Connection busy={busy} back={()=>{error('');setStage('welcome');}} connect={value=>action(async()=>{await endpoint.save(value);setStage('welcome');})}/>;
     if(!data) return stage==='welcome'?<Welcome open={mode=>{error('');setStage(mode);}}/>:<Auth key={stage} mode={stage} open={mode=>{error('');setStage(mode);}} complete={auth} busy={busy}/>;
     if(screen?.kind==='statement') return <Statement file={file} preview={preview} rows={rows} onRows={setRows} onClose={close} onImport={importRows} working={busy} process={process}/>;
-    if(!data.configured||screen?.kind==='profile') return <Setup data={data} save={save} statement={choose} error={error} busy={busy} existing={data.configured} finish={()=>{show(null);setTab(data.configured?'Settings':'Home');}}/>;
+    if(!data.configured||screen?.kind==='profile') return <Setup data={data} save={save} statement={choose} error={error} busy={busy} existing={data.configured} step={setupStep} newStep={setSetupStep} finish={()=>{setSetupStep(0);show(null);setTab(data.configured?'Settings':'Home');}}/>;
     if(screen?.kind==='entry') return <Entry item={screen.entry} recurring={screen.recurring} save={save} close={close} busy={busy}/>;
     if(screen?.kind==='goal'||screen?.kind==='budget') return <PlanForm data={data} goal={screen.goal} budget={screen.kind==='budget'} save={save} close={close} busy={busy}/>;
     if(tab==='Home') return <Home data={data} setTab={navigate} show={show}/>;
@@ -529,7 +543,7 @@ function Shell() {
       <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll}>
         {content()}
       </ScrollView>
-      {showNav&&<View style={styles.nav}>{Object.entries(tabs).map(([label,icon])=><Pressable key={label} accessibilityRole="tab" accessibilityState={{selected:tab===label}} onPress={()=>navigate(label)} style={[styles.navItem,tab===label&&styles.navActive]}>
+      {showNav&&<View style={styles.nav}>{Object.entries(tabs).map(([label,icon])=><Pressable key={label} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{selected:tab===label}} onPress={()=>navigate(label)} style={[styles.navItem,tab===label&&styles.navActive]}>
         <Icon name={icon} color={tab===label?c.night:c.muted} size={21}/><Small style={{fontSize:11,color:tab===label?c.night:c.muted,fontWeight:tab===label?'800':'600'}}>{label}</Small>
       </Pressable>)}</View>}
     </KeyboardAvoidingView>

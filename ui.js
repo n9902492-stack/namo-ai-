@@ -8,13 +8,13 @@ const save = require('./assets/save.webp');
 
 export const c = { night:'#051F20', forest:'#0B2B26', pine:'#163832', teal:'#235347', sage:'#8EB69B', mint:'#DAF1DE', paper:'#F2F7EF', white:'#FFFFFF', muted:'#4C685D', border:'#DCE9DD', pink:'#962F49', gold:'#F6D78A' };
 export const Icon = ({name, size=21, color=c.teal}) => <Ionicons name={name} size={size} color={color}/>;
-export const T = ({children, style}) => <Text style={[s.text,style]}>{children}</Text>;
+export const T = ({children, style, ...props}) => <Text {...props} style={[s.text,style]}>{children}</Text>;
 export const Small = ({children, style}) => <T style={[s.small,style]}>{children}</T>;
 export const Title = ({children, style}) => <T style={[s.title,style]}>{children}</T>;
 export const Card = ({children,style}) => <View style={[s.card,style]}>{children}</View>;
 export const Row = ({children,style}) => <View style={[s.row,style]}>{children}</View>;
 export function Button({title, onPress, icon, soft, small, disabled}) {
-  return <Pressable accessibilityRole="button" disabled={disabled} onPress={() => {
+  return <Pressable accessibilityRole="button" accessibilityLabel={title} disabled={disabled} onPress={() => {
     if (Platform.OS !== 'web') Haptics.selectionAsync().catch(()=>{});
     onPress?.();
   }} style={({pressed})=>[s.button,soft&&s.soft,small&&s.compact,(pressed||disabled)&&{opacity:.65}]}>

@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "Nemo",
+    "slug": "nemo-finance",
+    "scheme": "nemo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.nemofinance.mobile"
+    },
+    "ios": {
+      "bundleIdentifier": "com.nemofinance.mobile"
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-notifications",
+      "expo-speech-recognition",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": false
+          }
+        }
+      ]
+    ]
+  }
+}

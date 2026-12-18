@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { PDFParse } from 'pdf-parse';
 import { z } from 'zod';
-import { answer, empty, categories, frequencies } from './finance.mjs';
+import { answer, findIntent, intents, empty, categories, frequencies } from './finance.mjs';
 
 const db = new DatabaseSync(process.env.NEMO_DB || 'nemo.sqlite');
 db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
@@ -70,7 +70,7 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v => {
   return Number.isFinite(+parsed) && parsed.toISOString().slice(0, 10) === v;
 });
 const row = z.object({ id, type: z.enum(['income', 'expense']), category: label.min(1), description: label, amount });
-const message = z.object({ role: z.enum(['user','assistant']), text: z.string().min(1).max(2000) });
+const message = z.object({ role: z.enum(['user','assistant']), text: z.string().min(1).max(2000), intent: z.enum(intents).optional() });
 const workspace = z.object({
   configured: z.boolean(),
   profile: z.object({ name: label.min(1), age: label, employment: label, occupation: label, objective: label, challenge: label, savings: amount, debt: amount, repayment: amount, commitments: amount }),
@@ -98,19 +98,55 @@ app.delete('/account', (req,res) => {
   db.prepare('DELETE FROM accounts WHERE email=?').run(req.email);
   res.json({ ok: true });
 });
-app.post('/chat', (req,res) => {
+const model = process.env.NEMO_OLLAMA_MODEL;
+const modelUrl = process.env.NEMO_OLLAMA_URL || 'http://127.0.0.1:11434';
+async function inferIntent(text) {
+  if (!model) return undefined;
+  try {
+    const response = await fetch(new URL('/api/chat',modelUrl),{
+      method:'POST',
+      signal:AbortSignal.timeout(12000),
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        model, stream:false, format:'json', options:{temperature:0},
+        messages:[
+          {role:'system',content:'Classify the latest finance question. Return JSON with one key, intent, whose value is one of ' + intents.join(', ') + ', or unknown. Use unknown if ambiguous. Balance means recorded cash flow, spend means purchase affordability, top means biggest spending category, and reduction means cutting costs. Do not answer the question.'},
+          {role:'user',content:text.replace(/\d[\d,.]*/g,'[amount]')},
+        ],
+      }),
+    });
+    if (!response.ok) return undefined;
+    const output = await response.json();
+    const result = JSON.parse(output.message.content).intent;
+    return intents.includes(result) ? result : undefined;
+  } catch {
+    return undefined;
+  }
+}
+app.post('/chat', async (req,res) => {
   const parsed = z.object({ id, text: z.string().trim().min(1).max(1000) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'Enter a question of up to 1,000 characters.' });
-  const data = load(req.email);
-  let chat = data.chats.find(c => c.id === parsed.data.id);
+  const { id: thread, text } = parsed.data;
+  let data = load(req.email);
+  let chat = data.chats.find(c => c.id === thread);
+  const existing = !!chat;
+  let kind = findIntent(text, chat?.messages || []);
+  if (!kind && model) {
+    kind = await inferIntent(text);
+    const valid = db.prepare('SELECT 1 FROM sessions WHERE token=? AND expires>?').get(req.tokenHash, Date.now());
+    if (!valid) return res.status(401).json({ error: 'Please log in again.' });
+    data = load(req.email);
+    chat = data.chats.find(c => c.id === thread);
+    if (existing && !chat) return res.status(409).json({ error: 'This conversation was deleted.' });
+    kind = findIntent(text, chat?.messages || []) ?? kind;
+  }
   if (!chat) {
     if (data.chats.length >= 50) return res.status(400).json({ error: 'Delete an older chat before starting a new one.' });
-    chat = { id: parsed.data.id, messages: [] };
+    chat = { id: thread, messages: [] };
     data.chats.unshift(chat);
   }
-  const text = parsed.data.text;
-  const reply = answer(text, chat.messages, data);
-  chat.messages = [...chat.messages.slice(-198), { role:'user', text }, { role:'assistant', text: reply }];
+  const reply = answer(text, chat.messages, data, kind);
+  chat.messages = [...chat.messages.slice(-198), { role:'user', text, ...(kind && {intent:kind}) }, { role:'assistant', text: reply }];
   save(req.email, data);
   res.json(data);
 });

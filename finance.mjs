@@ -24,16 +24,20 @@ const types = [
   ['spend', /afford|spend more|purchase|buy|can i spend/i],
   ['commitments', /commitment|debt|repay/i],
   ['saving', /save|saving|paycheck/i],
+  ['budget', /budget|spending limit/i],
   ['reduction', /reduce|cut|lower expense/i],
   ['top', /most|largest|biggest|where.*spend/i],
   ['balance', /left|balance|remaining|more than.*earn|overspend|income|expense/i],
 ];
-export function answer(question, messages, data) {
-  const s = snapshot(data);
-  const intent = q => types.find(([, regex]) => regex.test(q))?.[0];
-  const previous = [...messages].reverse().find(m => m.role === 'user' && intent(m.text))?.text || '';
+export const intents = types.map(([kind]) => kind);
+const intent = q => types.find(([, regex]) => regex.test(q))?.[0];
+export function findIntent(question, messages) {
+  const previous = [...messages].reverse().find(m => m.role === 'user' && (m.intent || intent(m.text)));
   const followUp = /^(and|what about|why|how|could|would|\d|₹)/i.test(question) || /\b(that|it|this)\b/i.test(question);
-  const kind = intent(question) ?? (followUp ? intent(previous) : undefined);
+  return intent(question) ?? (followUp && previous ? previous.intent ?? intent(previous.text) : undefined);
+}
+export function answer(question, messages, data, kind = findIntent(question, messages)) {
+  const s = snapshot(data);
   const largest = Object.entries(s.byCategory).sort((a,b) => b[1] - a[1])[0];
   const hasExpenses = s.entries.some(e => e.type === 'expense');
   const estimate = data.plans.length ? 'Your monthly plan estimates ' + money(s.forecast) + ' after planned costs.' : '';
@@ -50,6 +54,13 @@ export function answer(question, messages, data) {
       const amount = Number(match[1].replaceAll(',', ''));
       if (!Number.isFinite(amount)) return 'Please enter a valid purchase amount in rupees.';
       return 'A purchase of ' + money(amount) + ' would leave ' + money(s.available - amount) + ' based on this month’s recorded cash flow. Check any bills and savings commitments still due.';
+    }
+    case 'budget': {
+      const category = categories.find(name => question.toLowerCase().includes(name.toLowerCase()));
+      const cap = category ? data.budgets.categories[category] : data.budgets.total;
+      const spent = category ? s.byCategory[category] : s.expenses;
+      if (!cap) return 'You recorded ' + money(spent) + ' in spending for this selection. Set a limit in Plan to see how much remains.';
+      return 'Your budget is ' + money(cap) + ' and you recorded ' + money(spent) + ' in spending. ' + (spent > cap ? 'You are ' + money(spent - cap) + ' over the limit.' : 'You have ' + money(cap - spent) + ' remaining.');
     }
     case 'commitments':
       return 'Your profile lists ' + money(data.profile.debt) + ' in outstanding debt, ' + money(data.profile.repayment) + ' in monthly repayments and ' + money(data.profile.commitments) + ' in other monthly commitments.';
